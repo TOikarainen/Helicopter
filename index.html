@@ -109,7 +109,8 @@ document.addEventListener('visibilitychange',()=>{if(!AC)return;if(document.hidd
 
 /* ================= PELIN TILA ================= */
 const SPEED=22;               // lentonopeus eteenpäin
-const cam={x:0,y:90,z:0,yaw:0};
+const cam={x:0,y:90,z:0,yaw:0,pitch:0};
+const MAX_ALT=320,MAX_PITCH=0.34,CLIMB=65;
 let turnVel=0,bank=0,climbVel=0,shake=0,time=0;
 let drones=[],bullets=[],parts=[];
 let level=1,levelTotal=0,levelKilled=0,levelSpawned=0,score=0,spawnCd=0,betweenT=0;
@@ -119,14 +120,19 @@ let fireCd=0,lockTarget=null;
 const DRONE_COLORS=['#eceff1','#ff8a3d','#ffd23f','#7ec4ff','#c792ff','#7be495'];
 const HIT_WORDS=['Osui!','Hienoa!','Drooni alas!','Mahtavaa!','Hyvä laukaus!','Pum!'];
 
+// kameran avaruus: käännös (yaw) ja nokan kallistus (pitch, + = nokka ylös)
 function toCam(x,y,z){
-  const dx=x-cam.x,dz=z-cam.z,c=Math.cos(cam.yaw),s=Math.sin(cam.yaw);
-  return {x:dx*c-dz*s,y:y-cam.y,z:dx*s+dz*c};
+  const dx=x-cam.x,dy=y-cam.y,dz=z-cam.z,c=Math.cos(cam.yaw),s=Math.sin(cam.yaw);
+  const rz=dx*s+dz*c,cp=Math.cos(cam.pitch),sp=Math.sin(cam.pitch);
+  return {x:dx*c-dz*s,y:dy*cp-rz*sp,z:dy*sp+rz*cp};
 }
 function toWorld(gx,gy,gz){
+  const cp=Math.cos(cam.pitch),sp=Math.sin(cam.pitch),y=gy*cp+gz*sp,z=-gy*sp+gz*cp;
   const c=Math.cos(cam.yaw),s=Math.sin(cam.yaw);
-  return {x:cam.x+gx*c+gz*s,y:cam.y+gy,z:cam.z-gx*s+gz*c};
+  return {x:cam.x+gx*c+z*s,y:cam.y+y,z:cam.z-gx*s+z*c};
 }
+// vain käännös: tutkaa varten
+function flatCam(x,z){const dx=x-cam.x,dz=z-cam.z,c=Math.cos(cam.yaw),s=Math.sin(cam.yaw);return {x:dx*c-dz*s,z:dx*s+dz*c}}
 // näytön koordinaatit (kallistus mukana) keskipisteestä
 function screenOf(v){
   const k=F/v.z,x=v.x*k,y=-v.y*k,c=Math.cos(-bank),s=Math.sin(-bank);
@@ -144,7 +150,7 @@ function startLevel(n){
 function placeAhead(d){
   const a=cam.yaw+rand(-0.5,0.5),dist=rand(260,420);
   d.x=cam.x+Math.sin(a)*dist;d.z=cam.z+Math.cos(a)*dist;
-  d.y=clamp(cam.y+rand(-35,35),terrainH(d.x,d.z)+22,240);d.ty=d.y;d.behind=0;
+  d.y=clamp(cam.y+rand(-35,35),terrainH(d.x,d.z)+22,300);d.ty=d.y;d.behind=0;
   d.h=Math.atan2(cam.x-d.x,cam.z-d.z)+rand(-1.2,1.2);d.th=d.h;
 }
 function spawnDrone(){
@@ -164,7 +170,7 @@ function updateDrones(dt){
         const fx=Math.sin(cam.yaw),fz=Math.cos(cam.yaw),off=rand(-140,140);
         d.th=Math.atan2(cam.x+fx*300+fz*off-d.x,cam.z+fz*300-fx*off-d.z);
       }else d.th=rand(0,TAU);
-      d.ty=clamp(cam.y+rand(-50,50),25,230);
+      d.ty=clamp(cam.y+rand(-60,60),25,300);
     }
     d.h+=clamp(angDiff(d.th,d.h),-dt*1.2,dt*1.2);
     d.x+=Math.sin(d.h)*d.spd*dt;d.z+=Math.cos(d.h)*d.spd*dt;
@@ -192,8 +198,10 @@ function findLock(){
   let best=1e9,tgt=null;
   for(const d of drones){
     const v=toCam(d.x,d.y,d.z);if(v.z<6||v.z>700)continue;
-    const k=F/v.z,dd=Math.hypot(v.x*k,v.y*k),lim=Math.max(48,d.r*d.s*k*1.3);
-    if(dd<lim&&dd<best){best=dd;tgt=d}
+    // lukitusalue on soikio: tykit kääntyvät myös sivuille ja alas
+    const k=F/v.z,pad=d.r*d.s*k,ex=Math.max(70,W*0.2)+pad,ey=Math.max(60,(H-D-T)*0.24)+pad;
+    const qx=v.x*k/ex,qy=v.y*k/ey,dd=qx*qx+qy*qy;
+    if(dd<1&&dd<best){best=dd;tgt=d}
   }
   return tgt;
 }
@@ -288,12 +296,14 @@ function update(dt){
   else inp=readInput();
   turnVel+=(inp.turn*0.9-turnVel)*Math.min(1,dt*3);
   cam.yaw+=turnVel*dt;bank=turnVel*0.38;
-  climbVel+=(inp.climb*45-climbVel)*Math.min(1,dt*3);
+  // nokka kallistuu ylös tai alas, jolloin tähtäinkin osoittaa ylös tai alas
+  cam.pitch+=(inp.climb*MAX_PITCH-cam.pitch)*Math.min(1,dt*3.5);
+  climbVel+=(inp.climb*CLIMB-climbVel)*Math.min(1,dt*3.5);
   cam.y+=climbVel*dt;
   cam.x+=Math.sin(cam.yaw)*SPEED*dt;cam.z+=Math.cos(cam.yaw)*SPEED*dt;
-  const gmin=terrainH(cam.x,cam.z)+15;   // helikopteri nousee mäen yli itsestään
+  const gmin=terrainH(cam.x,cam.z)+10;   // helikopteri nousee mäen yli itsestään
   if(cam.y<gmin){cam.y=gmin;climbVel=Math.max(0,climbVel)}
-  if(cam.y>260){cam.y=260;climbVel=Math.min(0,climbVel)}
+  if(cam.y>MAX_ALT){cam.y=MAX_ALT;climbVel=Math.min(0,climbVel)}
   shake=Math.max(0,shake-dt*6);
   updateDrones(dt);
   lockTarget=state==='menu'?null:findLock();
@@ -307,9 +317,10 @@ function update(dt){
 /* ================= PIIRTÄMINEN: MAAILMA ================= */
 function mnoise(a,o){return (Math.sin(3*a+o)+0.6*Math.sin(7*a+1.3+o)+0.35*Math.sin(17*a+0.4+o*2)+0.2*Math.sin(29*a+2-o))/2.15}
 function drawSkyGround(){
+  ctx.save();ctx.translate(0,F*Math.tan(cam.pitch));   // horisontti liikkuu nokan mukana
   const g=ctx.createLinearGradient(0,-BIG*0.6,0,0);
   g.addColorStop(0,'#2f7fd6');g.addColorStop(0.7,'#7dbcf0');g.addColorStop(1,'#cfe8f7');
-  ctx.fillStyle=g;ctx.fillRect(-BIG,-BIG,BIG*2,BIG);
+  ctx.fillStyle=g;ctx.fillRect(-BIG,-BIG*2,BIG*2,BIG*2);
   // vuoret ja kukkulat horisontissa
   const layers=[[0.055,0.03,'#8fa7c2',0],[0.03,0.018,'#6f9a72',2.1]];
   for(const [base,amp,col,o] of layers){
@@ -319,11 +330,12 @@ function drawSkyGround(){
   }
   const gg=ctx.createLinearGradient(0,0,0,BIG*0.6);
   gg.addColorStop(0,'#a9c98f');gg.addColorStop(0.15,'#7fb05c');gg.addColorStop(1,'#4f8a35');
-  ctx.fillStyle=gg;ctx.fillRect(-BIG,0,BIG*2,BIG);
+  ctx.fillStyle=gg;ctx.fillRect(-BIG,0,BIG*2,BIG*2);
   // usva horisontissa
   const hz=ctx.createLinearGradient(0,-70,0,90);
   hz.addColorStop(0,'rgba(220,236,246,0)');hz.addColorStop(0.45,'rgba(220,236,246,0.85)');hz.addColorStop(1,'rgba(220,236,246,0)');
   ctx.fillStyle=hz;ctx.fillRect(-BIG,-70,BIG*2,160);
+  ctx.restore();
 }
 /* ---- mäkinen maasto ---- */
 function terrainH(x,z){
@@ -610,7 +622,7 @@ function drawDash(){
   for(let i=0;i<12;i++){ctx.strokeStyle='rgba(120,255,140,'+(0.5-i*0.04)+')';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(rx,gy);ctx.lineTo(rx+Math.cos(sw-i*0.05)*rR,gy+Math.sin(sw-i*0.05)*rR);ctx.stroke()}
   const range=650,sc=rR*0.92/range;
   for(const d of drones){
-    const v=toCam(d.x,d.y,d.z);let px=v.x*sc,py=-v.z*sc;const l=Math.hypot(px,py),m=rR*0.88;
+    const v=flatCam(d.x,d.z);let px=v.x*sc,py=-v.z*sc;const l=Math.hypot(px,py),m=rR*0.88;
     if(l>m){px*=m/l;py*=m/l}
     ctx.fillStyle=d===lockTarget?'#ffffff':'#ff4d3d';ctx.beginPath();ctx.arc(rx+px,gy+py,Math.max(3.5,rR*0.07)*(0.85+0.15*Math.sin(time*8)),0,TAU);ctx.fill();
   }
