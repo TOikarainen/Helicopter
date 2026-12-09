@@ -170,3 +170,49 @@ export function makeDroneTemplate(){
   led(0xff2a2a,-t,0.1,-t,'ledR');led(0x2aff5a,t,0.1,-t,'ledG');led(0xffffff,0,-1.0,0.6,'strobe');
   return g;
 }
+
+/* ================= KORJAAMO ================= */
+// Helikopterikenttä: alusta ja H-merkki, halli, tankkiauto, öljytynnyrit, ammuslaatikot ja tuulipussi.
+export function buildPadGeo(){
+  const CONC=[0.66,0.66,0.64],CONC2=[0.52,0.52,0.51],YEL=[0.98,0.80,0.16],WH=[0.96,0.96,0.94],OLIVE=[0.40,0.46,0.36],ROOF=[0.56,0.60,0.57],
+    DARK=[0.17,0.18,0.19],RED=[0.80,0.16,0.12],WIN2=[0.15,0.21,0.29],WOOD=[0.55,0.42,0.28],CRATE=[0.30,0.38,0.22],BLUE=[0.14,0.32,0.62];
+  const L=[];
+  // laskeutumisalusta, H-merkki ja reunavalot
+  L.push({g:new THREE.CylinderGeometry(15,15.6,1.2,40).translate(0,-0.1,0),c:CONC});
+  L.push(box(34,1.2,16,0,-0.7,-23,CONC2));
+  L.push({g:new THREE.RingGeometry(12.2,13.3,48).rotateX(-Math.PI/2).translate(0,0.53,0),c:YEL});
+  L.push(box(1.8,0.06,9,-2.7,0.5,0,WH),box(1.8,0.06,9,2.7,0.5,0,WH),box(3.6,0.06,1.7,0,0.5,0,WH));
+  for(let k=0;k<16;k++){const a=k/16*Math.PI*2;L.push(box(0.55,0.35,0.55,Math.cos(a)*14.5,0.5,Math.sin(a)*14.5,k%2?WH:YEL))}
+  // halli
+  L.push(box(27,5,19,0,-5,-38,CONC2),box(26,6,18,0,0,-38,OLIVE));
+  L.push({g:new THREE.CylinderGeometry(13,13,18,20,1,false,Math.PI/2,Math.PI).rotateX(Math.PI/2).scale(1,0.55,1).translate(0,6,-38),c:ROOF});
+  L.push(box(15,5.6,0.3,0,0,-28.85,DARK));
+  for(const x of [-3.75,0,3.75])L.push(box(0.16,5.6,0.36,x,0,-28.8,[0.30,0.31,0.31]));
+  for(const z of [-43,-38,-33])for(const s of [-1,1])L.push(box(0.14,1.2,2.4,s*13.05,3.2,z,WIN2));
+  // tankkiauto
+  L.push(box(2.4,0.6,8,19,0.7,-6,DARK),box(2.4,2.2,2.2,19,1.3,-3.1,RED),box(2.0,0.8,0.1,19,2.4,-1.96,WIN2));
+  L.push({g:new THREE.CylinderGeometry(1.15,1.15,5.4,14).rotateX(Math.PI/2).translate(19,2.5,-7.6),c:WH});
+  L.push({g:new THREE.CylinderGeometry(1.18,1.18,0.6,14).rotateX(Math.PI/2).translate(19,2.5,-7.6),c:RED});
+  for(const z of [-9,-7.4,-3.2])for(const s of [-1,1])L.push({g:new THREE.CylinderGeometry(0.6,0.6,0.45,12).rotateZ(Math.PI/2).translate(19+s*1.2,0.6,z),c:DARK});
+  // polttoainepumppu
+  L.push(box(1.1,1.9,0.8,15,0,7,RED),box(1.2,0.3,0.9,15,1.9,7,WH),box(0.6,0.5,0.1,15,1.1,7.42,[0.9,0.9,0.85]));
+  // öljytynnyrit lavalla
+  L.push(box(3.8,0.18,2.8,-18,0,-5,WOOD));
+  const BAR=[BLUE,RED,YEL];let bi=0;
+  for(const [x,z] of [[-19.2,-5.7],[-18,-5.7],[-16.8,-5.7],[-19.2,-4.3],[-18,-4.3],[-16.8,-4.3]])L.push({g:new THREE.CylinderGeometry(0.5,0.5,1.35,12).translate(x,0.855,z),c:BAR[bi++%3]});
+  L.push({g:new THREE.CylinderGeometry(0.5,0.5,1.35,12).rotateX(Math.PI/2).translate(-14.6,0.5,-5),c:BLUE});
+  // ammuslaatikot
+  for(const [x,y,z] of [[-19,0,5],[-17,0,5],[-19,0,6.4],[-17,0,6.4],[-18,0.9,5.7]])L.push(box(1.8,0.9,1.2,x,y,z,CRATE),box(1.84,0.14,1.24,x,y+0.38,z,YEL));
+  // työkalut hallin edessä
+  L.push(box(1.3,1.0,0.6,-6,0,-26.2,RED),box(3,0.9,1.0,6,0,-26.4,WOOD));
+  // tuulipussi
+  L.push({g:new THREE.CylinderGeometry(0.12,0.16,7,6).translate(23,3.5,13),c:[0.75,0.75,0.75]});
+  L.push({g:new THREE.ConeGeometry(0.75,3.6,10,1,true).rotateZ(Math.PI/2).translate(21.2,6.6,13),c:[1,0.45,0.1]});
+  return mergeGeos(L);
+}
+export function makePadSignTex(){
+  const c=document.createElement('canvas');c.width=512;c.height=112;const x=c.getContext('2d');
+  x.fillStyle='#14396e';x.fillRect(0,0,512,112);x.strokeStyle='#ffd23f';x.lineWidth=8;x.strokeRect(5,5,502,102);
+  x.fillStyle='#fff';x.font='900 62px system-ui,"Segoe UI",sans-serif';x.textAlign='center';x.textBaseline='middle';x.fillText('🔧 KORJAAMO',256,60);
+  const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=4;return t;
+}

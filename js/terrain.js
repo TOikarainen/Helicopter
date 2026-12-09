@@ -80,8 +80,46 @@ export function nearestRoad(x,z){
   NR.d=best*0.9;NR.x=px;NR.z=pz;return NR;
 }
 
+/* ---------- helikopterikentät (korjaamot) ---------- */
+// Jokaisessa 3 km ruudussa on yksi kenttä tasaisella maalla, kaukana vedestä ja teistä.
+export const PADC=3000,PAD_FLAT=52,PAD_BLEND=88;
+const padCache=new Map();
+function padOK(x,z){
+  const h=groundNoRoad(x,z);
+  if(h<WATER+4||h>240||riverDist(x,z)<120)return null;
+  nearestRoad(x,z);if(NR.d<105)return null;
+  let s=h,n=1;
+  for(let k=0;k<8;k++){
+    const a=k*Math.PI/4;
+    for(const r of [25,50]){const g=groundNoRoad(x+Math.cos(a)*r,z+Math.sin(a)*r);if(g<WATER+3||Math.abs(g-h)>(r>30?9:5))return null;s+=g;n++}
+  }
+  return s/n;
+}
+export function padInCell(i,j){
+  const key=(i+5000)*10000+(j+5000);
+  let p=padCache.get(key);if(p!==undefined)return p;
+  const first=i===0&&j===0;   // ensimmäinen kenttä aloituspaikan edessä
+  const tx=first?60:i*PADC+(hash(i,j,71)-0.5)*1200,tz=first?650:j*PADC+(hash(i,j,72)-0.5)*1200;
+  p=null;
+  search:for(let r=0;r<=480;r+=40){
+    const n=r?Math.ceil(Math.PI*2*r/40):1;
+    for(let k=0;k<n;k++){
+      const a=k/n*Math.PI*2+hash(i,j,73)*6,x=tx+Math.cos(a)*r,z=tz+Math.sin(a)*r,y=padOK(x,z);
+      if(y!==null){p={x,z,y:Math.max(y,WATER+4)};break search}
+    }
+  }
+  padCache.set(key,p);return p;
+}
+export const padNear=(x,z)=>padInCell(Math.round(x/PADC),Math.round(z/PADC));
+export function nearestPad(x,z){
+  const i0=Math.round(x/PADC),j0=Math.round(z/PADC);let best=null,bd=1e18;
+  for(let j=j0-1;j<=j0+1;j++)for(let i=i0-1;i<=i0+1;i++){const p=padInCell(i,j);if(!p)continue;const d=(p.x-x)**2+(p.z-z)**2;if(d<bd){bd=d;best=p}}
+  return best;
+}
+
 /* ---------- lopullinen korkeus ---------- */
 export function terrainH(x,z){
+  const p=padNear(x,z);           // ensin: kentän haku käyttää NR:ää
   let h=groundNoRoad(x,z);
   nearestRoad(x,z);
   if(NR.d<24){
@@ -91,6 +129,7 @@ export function terrainH(x,z){
       if(hc>WATER+1.5)h=hc+(h-hc)*smooth(6,24,d);   // tie tasoittaa maaston
     }
   }
+  if(p){const dx=x-p.x,dz=z-p.z,d2=dx*dx+dz*dz;if(d2<PAD_BLEND*PAD_BLEND)h=p.y+(h-p.y)*smooth(PAD_FLAT,PAD_BLEND,Math.sqrt(d2))}   // kenttä on tasainen
   return h;
 }
 

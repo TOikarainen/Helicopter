@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import {G,TAU,rand,pick} from './state.js';
 import * as TR from './terrain.js';
-import {lin,mergeGeos,buildTreeGeos,TREE_TYPES,buildHouseTypes,makeDroneTemplate} from './props.js';
+import {lin,mergeGeos,buildTreeGeos,TREE_TYPES,buildHouseTypes,makeDroneTemplate,buildPadGeo,makePadSignTex} from './props.js';
 import * as FX from './fx.js';
 
 const {terrainH,WATER,smooth,hash,noise,fbm,forestD,snowLine,nearestRoad,NR,roadXc,roadZc,roadKRange,roadMRange,roadActive,groundNoRoad,villageD}=TR;
@@ -132,6 +132,7 @@ function terrainColor(x,z,h,ny,detail){
   mix3(C.rock2,smooth(0.3,0.55,slope));mix3(C.rock,smooth(0.28,0.5,slope)*0.5+smooth(300,420,h)*0.6*(1-smooth(0.3,0.55,slope)));
   const sl=snowLine(x,z);mix3(C.snow,smooth(sl-30,sl+20,h)*smooth(0.9,0.62,slope));     // lumi
   mix3(C.sand,smooth(3.4,1.4,h));mix3(C.bed,smooth(-0.3,-2.5,h));                       // ranta ja pohja
+  const pp=TR.padNear(x,z);if(pp){const d=Math.hypot(x-pp.x,z-pp.z);if(d<80){mix3(C.grass2,smooth(80,55,d));mix3(C.gravel,smooth(36,28,d)*0.75)}}   // kentän nurmi
   nearestRoad(x,z);if(NR.d<11&&roadActive(NR.x,NR.z))mix3(C.gravel,smooth(11,6,NR.d)*0.8);
   const v=0.93+0.14*noise(x*0.045,z*0.045);
   return [lin(tc[0]*v),lin(tc[1]*v),lin(tc[2]*v)];
@@ -188,6 +189,7 @@ function placeTrees(x0,z0){
     if(r>p)continue;
     const h=terrainH(gx,gz);
     if(h<2.6||NR.d<9)continue;
+    {const pp=TR.padNear(gx,gz);if(pp&&Math.hypot(gx-pp.x,gz-pp.z)<70)continue}
     if(h>snowLine(gx,gz)-45)continue;
     const h2=terrainH(gx+4,gz),h3=terrainH(gx,gz+4);
     if(Math.hypot(h2-h,h3-h)/4>0.85)continue;
@@ -206,6 +208,7 @@ function placeTrees(x0,z0){
 /* ---------- talot ja kylät ---------- */
 let HTYPES=[];
 function houseAt(out,type,x,z,rot){
+  const pp=TR.padNear(x,z);if(pp&&Math.hypot(x-pp.x,z-pp.z)<100)return;
   const h=terrainH(x,z);if(h<WATER+2.2)return;
   const h2=terrainH(x+7,z+5),h3=terrainH(x-7,z-5);
   if(Math.abs(h2-h)>3.5||Math.abs(h3-h)>3.5)return;
@@ -386,6 +389,20 @@ function stepFar(rows){
   }
 }
 
+/* ---------- helikopterikentät ---------- */
+let padGeo,padMat,padSignGeo,padSignMat;const padObjs=new Map();
+function syncPads(){
+  const i0=Math.round(G.cam.x/TR.PADC),j0=Math.round(G.cam.z/TR.PADC),keep=new Set();
+  for(let j=j0-1;j<=j0+1;j++)for(let i=i0-1;i<=i0+1;i++){
+    const p=TR.padInCell(i,j);if(!p)continue;
+    const k=i+','+j;keep.add(k);if(padObjs.has(k))continue;
+    const g=new THREE.Group();g.add(new THREE.Mesh(padGeo,padMat));
+    const sign=new THREE.Mesh(padSignGeo,padSignMat);sign.position.set(0,8.3,-28.9);g.add(sign);
+    g.position.set(-p.x,p.y,p.z);scene.add(g);padObjs.set(k,g);
+  }
+  for(const [k,g] of padObjs)if(!keep.has(k)){scene.remove(g);padObjs.delete(k)}
+}
+
 /* ---------- dronet ---------- */
 let droneTpl;const droneMeshes=new Map(),dronePool=[];
 function droneMesh(d){
@@ -436,9 +453,11 @@ export function init(canvas){
   const bodyMat=new THREE.MeshLambertMaterial(),roofMat=new THREE.MeshLambertMaterial({side:THREE.DoubleSide}),fixMat=new THREE.MeshLambertMaterial({vertexColors:true});
   houseParts=HTYPES.map(T=>[{kind:'body',mesh:makeInst(T.body,bodyMat,CAP_H,true)},{kind:'roof',mesh:makeInst(T.roof,roofMat,CAP_H,true)},{kind:'fixed',mesh:makeInst(T.fixed,fixMat,CAP_H,false)}]);
   droneTpl=makeDroneTemplate();
+  padGeo=buildPadGeo();padMat=new THREE.MeshLambertMaterial({vertexColors:true});
+  padSignGeo=new THREE.PlaneGeometry(11,2.4);padSignMat=new THREE.MeshBasicMaterial({map:makePadSignTex()});
   updateWeather(0);
   FX.init(scene);
-  refreshChunkSet();startFar();
+  refreshChunkSet();startFar();syncPads();
 }
 // hidas laite: pienennetään piirtotarkkuutta
 export function lowerQuality(){
@@ -471,6 +490,7 @@ export function update(dt){
   if(instDirty&&(queue.length===0||frame%30===0))rebuildInstances();
   if(!farB&&far&&Math.hypot(G.cam.x-far.cx,G.cam.z-far.cz)>1200)startFar();
   if(farB&&frame%2===0)stepFar(6);
+  if(frame%20===0)syncPads();
   syncDrones();
   FX.update(dt);
 }

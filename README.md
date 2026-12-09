@@ -1,6 +1,6 @@
 # Helikopteri
 
-Yhden pelaajan lentopeli. Istut taisteluhelikopterin ohjaamossa ja näet maailman tuulilasin läpi. Ammu dronet alas. Jokaisella tasolla droneja on enemmän ja ne ovat nopeampia. Tasolta 3 alkaen mukana on myös isoja punaisia droneja, joihin pitää osua kolme kertaa.
+Yhden pelaajan lentopeli. Istut taisteluhelikopterin ohjaamossa ja näet maailman tuulilasin läpi. Ammu dronet alas, mutta varo: dronet ampuvat takaisin. Jokaisella tasolla droneja on enemmän ja ne ovat nopeampia. Tasolta 3 alkaen mukana on myös isoja punaisia droneja, joihin pitää osua kolme kertaa.
 
 Pelaa selaimessa: https://toikarainen.github.io/Helicopter/
 
@@ -18,11 +18,21 @@ Pelaa selaimessa: https://toikarainen.github.io/Helicopter/
 
 Tuulilasin keskellä on HUD-lasi, jossa näkyvät tähtäin, keinohorisontti, nopeus, korkeus ja suunta. Kojelaudassa on kolme näyttöä:
 
-- **LENTO**: keinohorisontti, korkeus ja suunta
-- **TUTKA**: dronet punaisina pisteinä
+- **HUOLTO**: helikopterin kunto, öljy, polttoaine ja ammukset
+- **TUTKA**: dronet punaisina pisteinä ja lähin korjaamo sinisenä H-merkkinä
 - **TEHTÄVÄ**: taso, ammutut dronet ja sää
 
-Lisäksi ohjaamossa on kytkimiä, varoitusvaloja, ohjaussauva ja punainen AMMU-nappi.
+Lisäksi ohjaamossa on kytkimiä, varoitusvaloja, ohjaussauva ja punainen AMMU-nappi, joka näyttää jäljellä olevat ammukset.
+
+## Korjaamo
+
+- Polttoaine ja öljy kuluvat lentäessä, ja ammukset vähenevät ammuttaessa (täynnä 400).
+- Dronet ampuvat välillä hehkuvia oransseja palloja. Ne voi väistää kääntymällä, nousemalla tai laskemalla. Osuma heikentää helikopterin kuntoa, ja lasiin tulee säröjä.
+- Kun jokin on vähissä, varoitusvalo vilkkuu, peli kertoo asiasta ääneen ja helikopteri hidastuu. Kunto, öljy ja polttoaine eivät kuitenkaan lopu kokonaan. Kun ammukset loppuvat, ase vain naksuu.
+- Sininen nuoli ja tutkan H-merkki näyttävät tien lähimmälle korjaamolle. Korjaamoita on maastossa noin 3 km:n välein, ja ensimmäinen on heti aloituspaikan edessä.
+- Lennä matalalla H-merkin päälle, niin helikopteri laskeutuu itsestään.
+- Korjaamossa on neljä nappia: 🔧 Korjaa, 🛢️ Öljyä, ⛽ Tankkaa ja 🎯 Ammukset. Kun nappia pitää pohjassa, mittari täyttyy. Tietokoneella myös näppäimet 1–4 toimivat.
+- Lopuksi LENNÄ!-nappi (tai Enter) nostaa helikopterin ilmaan, ja taso jatkuu.
 
 ## Ohjaimet
 
