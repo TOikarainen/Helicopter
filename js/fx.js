@@ -278,12 +278,6 @@ function updateFX(){
       debris.setMatrixAt(nd,DUM.matrix);tmpC.setRGB(p.c[0],p.c[1],p.c[2],THREE.SRGBColorSpace);debris.setColorAt(nd,tmpC);nd++;
     }
   }
-  // droonien ammukset: hehkuva oranssi pallo ja valojuova
-  for(const s of G.enemyShots){
-    const pu=0.85+0.15*Math.sin(G.time*22+s.ph);
-    for(let k=4;k>=1;k--){const t=k*0.03,a=0.55*(1-k/5);fire.add(s.x-s.vx*t,s.y-s.vy*t,s.z-s.vz*t,6-k*0.9,0,a,a*0.35,a*0.06,1)}
-    fire.add(s.x,s.y,s.z,9*pu,0,1,0.42,0.07,1);fire.add(s.x,s.y,s.z,3.6,0,1,0.95,0.7,1);
-  }
   fire.end();smoke.end();
   debris.count=nd;debris.instanceMatrix.needsUpdate=true;if(debris.instanceColor)debris.instanceColor.needsUpdate=true;
   let nt=0;

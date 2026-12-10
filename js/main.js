@@ -1,13 +1,17 @@
-// Pelin logiikka: ohjaus, dronet, ampuminen, tasot, korjaamo, äänet ja puhe.
+// Pelin logiikka: ohjaus, dronet, ampuminen, törmäykset, tasot, korjaamo, äänet ja puhe.
 import {G,SPEED,TAU,AMMO_MAX,rand,clamp,pick,angDiff,toCam,toWorld} from './state.js';
 import {terrainH,smooth,nearestPad} from './terrain.js';
 import * as World from './world.js';
 import * as Cockpit from './cockpit.js';
+import * as Animals from './animals.js';
+import * as Garage from './garage.js';
 window.__heliOK=true;
 
 const glCanvas=document.getElementById('gl'),hud=document.getElementById('hud');
 World.init(glCanvas);
 Cockpit.init(hud);
+Animals.init(World.scene);
+Garage.init(World.scene,{sfx:new Proxy({},{get:(_,k)=>SFX[k]}),speak:(t,f)=>speak(t,f)});
 
 function resize(){
   const V=G.view;V.DPR=Math.min(window.devicePixelRatio||1,2);V.W=innerWidth;V.H=innerHeight;
@@ -18,14 +22,14 @@ function resize(){
 addEventListener('resize',resize);resize();
 
 /* ================= ÄÄNET ================= */
-let soundOn=true,AC=null,master=null,noiseBuf=null,rainGain=null;
+let soundOn=true,AC=null,master=null,noiseBuf=null,rainGain=null,rotorGain=null;
 function initAudio(){
   if(AC){if(AC.state==='suspended')AC.resume();return}
   try{AC=new (window.AudioContext||window.webkitAudioContext)()}catch(e){return}
   master=AC.createGain();master.gain.value=soundOn?0.7:0;master.connect(AC.destination);
   const len=AC.sampleRate*2;noiseBuf=AC.createBuffer(1,len,AC.sampleRate);
   const nd=noiseBuf.getChannelData(0);for(let i=0;i<len;i++)nd[i]=Math.random()*2-1;
-  const rotorGain=AC.createGain();rotorGain.gain.value=0.32;rotorGain.connect(master);
+  rotorGain=AC.createGain();rotorGain.gain.value=0.32;rotorGain.connect(master);
   const src=AC.createBufferSource();src.buffer=noiseBuf;src.loop=true;
   const lp=AC.createBiquadFilter();lp.type='lowpass';lp.frequency.value=360;
   const am=AC.createGain();am.gain.value=0.55;
@@ -39,8 +43,8 @@ function initAudio(){
   const rf=AC.createBiquadFilter();rf.type='bandpass';rf.frequency.value=2600;rf.Q.value=0.6;
   rainGain=AC.createGain();rainGain.gain.value=0;rs.connect(rf);rf.connect(rainGain);rainGain.connect(master);rs.start();
 }
-function noise(dur,type,f0,f1,g0){
-  if(!AC||!soundOn)return;const t=AC.currentTime;
+function noise(dur,type,f0,f1,g0,delay){
+  if(!AC||!soundOn)return;const t=AC.currentTime+(delay||0);
   const s=AC.createBufferSource();s.buffer=noiseBuf;
   const f=AC.createBiquadFilter();f.type=type;f.frequency.setValueAtTime(f0,t);f.frequency.exponentialRampToValueAtTime(f1,t+dur);
   const g=AC.createGain();g.gain.setValueAtTime(g0,t);g.gain.exponentialRampToValueAtTime(0.001,t+dur);
@@ -58,8 +62,8 @@ const SFX={
   boom(){noise(1.1,'lowpass',1500,90,0.8);tone('sine',95,30,0.7,0.6)},
   level(){[523,659,784,1047].forEach((f,i)=>tone('triangle',f,f,0.22,0.2,i*0.13))},
   warn(){tone('square',880,880,0.12,0.07);tone('square',660,660,0.14,0.07,0.16)},
-  enemyShot(){tone('sawtooth',620,220,0.28,0.05)},
-  clang(){noise(0.3,'bandpass',1700,500,0.7);tone('triangle',380,240,0.35,0.3)},
+  beep(){tone('square',1320,1320,0.07,0.05)},
+  crash(){noise(1.1,'lowpass',2600,90,0.9);tone('sine',85,30,0.7,0.7);noise(0.45,'bandpass',3200,700,0.55);tone('triangle',380,200,0.4,0.25,0.05)},
   click(){tone('square',1600,1500,0.03,0.07)},
   wrench(){tone('triangle',1200+Math.random()*500,800,0.07,0.16);noise(0.05,'highpass',5000,3500,0.18)},
   glug(){tone('sine',240+Math.random()*80,120,0.14,0.3)},
@@ -67,6 +71,15 @@ const SFX={
   crate(){noise(0.16,'lowpass',800,120,0.55);tone('sine',150,70,0.14,0.3)},
   ding(){tone('triangle',1046,1046,0.25,0.18);tone('triangle',1568,1568,0.4,0.15,0.12)},
   land(){noise(0.5,'lowpass',420,80,0.5)},
+  pop(){tone('sine',520,1150,0.09,0.2)},
+  step(){noise(0.04,'lowpass',700,300,0.1)},
+  bark(){tone('square',560,300,0.09,0.1);noise(0.08,'bandpass',1000,600,0.25);tone('square',600,320,0.09,0.1,0.2);noise(0.08,'bandpass',1000,600,0.25,0.2)},
+  meow(){tone('triangle',650,1150,0.2,0.12);tone('triangle',1150,560,0.4,0.12,0.2)},
+  moo(){tone('sawtooth',150,112,1.0,0.07);tone('sine',150,115,1.0,0.16)},
+  baa(){[0,0.07,0.14,0.21,0.28,0.35].forEach((d,i)=>tone('triangle',480-i*12,465-i*12,0.08,0.13,d))},
+  neigh(){[0,0.07,0.14,0.21,0.28,0.35,0.42].forEach((d,i)=>tone('sawtooth',950-i*80+(i%2)*140,860-i*80,0.08,0.04,d))},
+  grunt(){tone('sawtooth',110,80,0.35,0.08);noise(0.3,'lowpass',400,150,0.25)},
+  growl(){noise(0.9,'lowpass',320,110,0.5);tone('sawtooth',72,55,0.9,0.08)},
 };
 let fiVoice=null;
 function pickVoice(){try{const v=speechSynthesis.getVoices();fiVoice=v.find(x=>/^fi/i.test(x.lang))||null}catch(e){}}
@@ -77,6 +90,7 @@ function speak(text,force){
   const now=performance.now();if(!force&&now-lastSpeak<2200)return;lastSpeak=now;
   try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(text);u.lang='fi-FI';if(fiVoice)u.voice=fiVoice;u.rate=1;u.pitch=1.1;speechSynthesis.speak(u)}catch(e){}
 }
+Animals.setSoundHandler((snd,d)=>{if(d<220&&SFX[snd])SFX[snd]()});
 const sndBtn=document.getElementById('snd');
 sndBtn.addEventListener('click',e=>{
   e.stopPropagation();soundOn=!soundOn;sndBtn.textContent=soundOn?'🔈':'🔇';
@@ -90,7 +104,7 @@ document.addEventListener('visibilitychange',()=>{if(!AC)return;if(document.hidd
 const MAX_ALT=320,MAX_PITCH=0.34,CLIMB=65;
 const DRONE_COLORS=['#eceff1','#ff8a3d','#ffd23f','#7ec4ff','#c792ff','#7be495'];
 const HIT_WORDS=['Osui!','Hienoa!','Drooni alas!','Mahtavaa!','Hyvä laukaus!','Pum!'];
-let spawnCd=0,betweenT=0,fireCd=0,levelSpawned=0,nextShotT=0;
+let spawnCd=0,betweenT=0,fireCd=0,levelSpawned=0;
 const hex=h=>{const n=parseInt(h.slice(1),16);return [(n>>16&255)/255,(n>>8&255)/255,(n&255)/255]};
 
 function cfg(){const l=G.level;return {maxAlive:Math.min(1+l,5),spd:4+l*5,big:l>=3?0.25:0}}
@@ -111,7 +125,7 @@ function spawnDrone(){
   const c=cfg(),big=Math.random()<c.big;
   const d={x:0,y:0,z:0,h:0,th:0,ty:0,behind:0,spd:c.spd*(big?0.6:1)*rand(0.8,1.2),
     timer:rand(1.5,3),t:rand(0,10),big,hp:big?3:1,flash:0,r:big?17:11,s:big?2.6:1.6,
-    col:big?'#e05252':pick(DRONE_COLORS),shotCd:rand(3,5)};
+    col:big?'#e05252':pick(DRONE_COLORS)};
   placeAhead(d);G.drones.push(d);levelSpawned++;
 }
 function updateDrones(dt){
@@ -135,15 +149,6 @@ function updateDrones(dt){
     const dx=d.x-cam.x,dz=d.z-cam.z,dist=Math.hypot(dx,dz);
     if(d.behind>3.5||dist>950)placeAhead(d);
     else if(dist<30&&Math.abs(d.y-cam.y)<20){d.x+=dx/dist*40*dt;d.z+=dz/dist*40*dt;d.ty=cam.y+(d.y>cam.y?30:-30)}
-    // drooni ampuu takaisin, kun se näkyy ikkunasta (silloin ammuksen ehtii nähdä ja väistää)
-    if(G.state==='play'){
-      d.shotCd-=dt;
-      if(d.shotCd<=0){
-        const d3=Math.hypot(dx,d.y-cam.y,dz);
-        const ok=G.time>=nextShotT&&v.z>40&&Math.abs(v.x)<v.z*0.75&&Math.abs(v.y)<v.z*0.55&&d3>70&&d3<480&&G.enemyShots.length<3&&!(G.pad&&G.pad.dist<240);
-        if(ok){droneShoot(d);d.shotCd=Math.max(2.4,7.5-0.8*G.level)*rand(0.8,1.25)}else d.shotCd=rand(0.6,1.4);
-      }
-    }
   }
   if(G.state==='play'){
     spawnCd-=dt;
@@ -154,37 +159,6 @@ function updateDrones(dt){
       SFX.level();speak('Mahtavaa! Kaikki dronet ammuttu.',true);
     }
   }
-}
-
-/* ================= DROONIEN AMMUKSET ================= */
-function droneShoot(d){
-  nextShotT=G.time+Math.max(2.5,7-0.8*G.level)*rand(0.9,1.2);   // ammuksia tulee tasainen tahti, tasolla 1 harvoin
-  const cam=G.cam,sp=40+G.level*4,vx=Math.sin(cam.yaw)*G.speed,vz=Math.cos(cam.yaw)*G.speed,vy=G.climbVel*0.4;
-  let tx=cam.x,ty=cam.y,tz=cam.z;
-  for(let i=0;i<3;i++){const t=Math.hypot(tx-d.x,ty-d.y,tz-d.z)/sp;tx=cam.x+vx*t;ty=cam.y+vy*t;tz=cam.z+vz*t}   // tähtää eteen
-  const sx=d.x,sy=d.y-1.5*d.s,sz=d.z,dx=tx-sx,dy=ty-sy,dz=tz-sz,L=Math.hypot(dx,dy,dz)||1;
-  G.enemyShots.push({x:sx,y:sy,z:sz,vx:dx/L*sp,vy:dy/L*sp,vz:dz/L*sp,life:L/sp+3,ph:rand(0,TAU)});
-  P({type:'flash',x:sx,y:sy,z:sz,vx:0,vy:0,vz:0,life:0.25,max:0.25,size:2.5*d.s});
-  SFX.enemyShot();
-}
-function updateShots(dt){
-  const cam=G.cam;let inc=false;
-  for(const s of G.enemyShots){
-    s.x+=s.vx*dt;s.y+=s.vy*dt;s.z+=s.vz*dt;s.life-=dt;
-    const dx=s.x-cam.x,dy=s.y-cam.y,dz=s.z-cam.z,d=Math.hypot(dx,dy,dz);
-    if(d<6.5&&G.state!=='shop'){s.life=0;heliHit();continue}
-    if(d<170&&dx*s.vx+dy*s.vy+dz*s.vz<0)inc=true;
-    if(s.y<terrainH(s.x,s.z)){
-      s.life=0;
-      for(let i=0;i<4;i++)P({type:'smoke',x:s.x,y:s.y+1,z:s.z,vx:rand(-3,3),vy:rand(3,7),vz:rand(-3,3),life:1,max:1,size:2,grow:3,c:[0.4,0.38,0.36]});
-    }
-  }
-  G.enemyShots=G.enemyShots.filter(s=>s.life>0);G.incoming=inc;
-}
-function heliHit(){
-  const H=G.heli;H.hp=Math.max(MIN_R,H.hp-0.1);
-  G.shake=Math.min(G.shake+7,9);G.hitFlash=1;SFX.clang();
-  if(Math.random()<0.6)speak(pick(['Auts, osuma!','Väistä!','Osuma! Varo droonien ammuksia.']));
 }
 
 /* ================= AMPUMINEN ================= */
@@ -229,7 +203,7 @@ function updateBullets(dt){
     b.px=b.x;b.py=b.y;b.pz=b.z;b.x+=b.vx*dt;b.y+=b.vy*dt;b.z+=b.vz*dt;b.life-=dt;
     if(G.state!=='shop')for(const d of G.drones){if(d.hp>0&&segDist(b,d)<d.r){b.life=0;hitDrone(d);break}}
     if(b.life>0&&b.y<terrainH(b.x,b.z)){
-      b.life=0;
+      b.life=0;Animals.scare(b.x,b.z);
       for(let i=0;i<5;i++)P({type:'smoke',x:b.x,y:b.y+1,z:b.z,vx:rand(-3,3),vy:rand(4,9),vz:rand(-3,3),life:0.9,max:0.9,size:1.8,grow:3,c:[0.55,0.5,0.4]});
       P({type:'spark',x:b.x,y:b.y+0.5,z:b.z,vx:0,vy:3,vz:0,life:0.12,max:0.12,size:1.2,c:[1,0.85,0.5]});
     }
@@ -283,8 +257,8 @@ function consume(dt){
 const WARN=[
   {k:'fuel',lim:0.25,txt:'POLTTOAINE VÄHISSÄ',say:'Polttoaine vähissä! Lennä korjaamolle.'},
   {k:'oil',lim:0.25,txt:'ÖLJY VÄHISSÄ',say:'Öljy vähissä! Lennä korjaamolle.'},
-  {k:'hp',lim:0.4,txt:'HELIKOPTERI RIKKI',say:'Helikopteri on rikki! Lennä korjaamolle.'},
-  {k:'ammo',lim:60,txt:'AMMUKSET VÄHISSÄ',say:'Ammukset vähissä! Lennä korjaamolle.'},
+  {k:'hp',lim:0.4,txt:'KUNTO HEIKKO',say:'Helikopteri on kolhiintunut! Lennä korjaamolle.'},
+  {k:'ammo',lim:100,txt:'AMMUKSET VÄHISSÄ',say:'Ammukset vähissä! Lennä korjaamolle.'},
 ];
 let warned={},remindT=0;
 function checkWarnings(dt){
@@ -300,6 +274,47 @@ function checkWarnings(dt){
   if(need){remindT-=dt;if(remindT<=0){remindT=25;SFX.warn();G.toast={text:'Lennä korjaamolle',t:4};speak('Lennä korjaamolle! Sininen nuoli näyttää suunnan.',true)}}
 }
 
+/* ================= TÖRMÄYKSET ================= */
+// Puut, talot, kalliot ja jyrkät rinteet rikkovat helikopteria. Edessä olevasta esteestä varoitetaan.
+let invulnT=0,dangerT=0,beepT=0,dangerSayT=0;
+const CRASH_SAY={puu:'Pum! Törmäsit puuhun. Lennä korkeammalla!',kallio:'Auts! Törmäsit kallioon. Nouse ylemmäs!',talo:'Auts! Törmäsit taloon.',halli:'Auts! Törmäsit halliin.'};
+const DANGER_SAY={puu:'Varo puita! Nouse ylös!',kallio:'Varo kalliota! Nouse ylös!',talo:'Varo taloa! Nouse ylös!',halli:'Varo hallia! Nouse ylös!'};
+const CRASH_COL={puu:[[0.2,0.42,0.16],[0.36,0.25,0.15],[0.28,0.5,0.2]],kallio:[[0.5,0.48,0.45],[0.36,0.35,0.34]],talo:[[0.62,0.17,0.13],[0.9,0.9,0.86]],halli:[[0.4,0.46,0.36],[0.55,0.58,0.56]]};
+function lookAhead(){
+  const cam=G.cam,fx=Math.sin(cam.yaw),fz=Math.cos(cam.yaw),g0=terrainH(cam.x,cam.z);let found=null;
+  for(const d of [14,28,42,58]){
+    const px=cam.x+fx*d,pz=cam.z+fz*d,py=cam.y+G.climbVel*0.5*d/Math.max(G.speed,5);
+    const o=World.obstacleAt(px,py-1.5,pz,3);if(o){found=o.kind;break}
+    const g=terrainH(px,pz);if(py<g+9&&(g-g0)/d>0.85){found='kallio';break}
+  }
+  G.danger=found;
+}
+function crash(kind){
+  const cam=G.cam,H=G.heli,fx=Math.sin(cam.yaw),fz=Math.cos(cam.yaw);
+  invulnT=2.6;
+  const ex=cam.x+fx*6,ey=cam.y-1.5,ez=cam.z+fz*6,cols=CRASH_COL[kind]||CRASH_COL.kallio;
+  P({type:'flash',x:ex,y:ey,z:ez,vx:0,vy:0,vz:0,life:0.3,max:0.3,size:6});
+  for(let i=0;i<16;i++)P({type:'debris',x:ex,y:ey,z:ez,vx:rand(-14,14),vy:rand(4,20),vz:rand(-14,14),life:rand(1.5,2.5),max:2.5,size:rand(0.4,1.1),rot:rand(0,TAU),vr:rand(-10,10),trail:false,c:pick(cols)});
+  for(let i=0;i<22;i++)P({type:'spark',x:ex,y:ey,z:ez,vx:rand(-30,30),vy:rand(-5,30),vz:rand(-30,30),life:rand(0.3,0.7),max:0.7,size:rand(0.3,0.6),c:[1,0.85,0.4]});
+  for(let i=0;i<8;i++)P({type:'smoke',x:ex+rand(-2,2),y:ey,z:ez+rand(-2,2),vx:rand(-3,3),vy:rand(2,6),vz:rand(-3,3),life:rand(1.2,2),max:2,size:2.2,grow:3.5,rot:rand(0,TAU),c:kind==='puu'?[0.45,0.5,0.4]:[0.35,0.34,0.33]});
+  SFX.crash();G.shake=12;G.hitFlash=1;
+  if(H.hp<=MIN_R+0.02){breakDown();return}
+  H.hp=Math.max(MIN_R,H.hp-0.34);
+  cam.x-=fx*9;cam.z-=fz*9;G.climbVel=42;cam.pitch=0.28;G.speedF=Math.min(G.speedF,0.45);
+  G.toast={text:'TÖRMÄYS!',t:2.5};
+  speak(CRASH_SAY[kind]||'Auts!',true);
+}
+function checkCollisions(dt){
+  dangerT-=dt;if(dangerT<=0){dangerT=0.12;lookAhead()}
+  if(G.danger){
+    beepT-=dt;if(beepT<=0){beepT=0.55;SFX.beep()}
+    dangerSayT-=dt;if(dangerSayT<=0){dangerSayT=9;speak(DANGER_SAY[G.danger]||'Nouse ylös!')}
+  }else beepT=0;
+  if(invulnT>0)return;
+  const o=World.obstacleAt(G.cam.x,G.cam.y-1.5,G.cam.z,2.2);
+  if(o)crash(o.kind);
+}
+
 /* ================= KORJAAMO ================= */
 let padLock=false;   // nousun jälkeen kentältä pitää lentää ensin pois
 function checkPad(){
@@ -313,61 +328,91 @@ function checkPad(){
     G.padHint=d<70&&hh>=55?'Lennä alemmas!':'Lennä matalalla H:n päälle';
   }
 }
-function startLanding(p){
-  const S=G.shop,cam=G.cam;
-  S.prev=G.state;S.phase='landing';S.t=0;S.pad=p;S.held=new Set();
-  S.from={x:cam.x,y:cam.y,z:cam.z,yaw:cam.yaw,pitch:cam.pitch};
-  G.state='shop';G.padHint='';G.need=false;G.warnText='';
+function enterShopState(){
   levelSpawned=Math.max(0,levelSpawned-G.drones.length);   // pakenevat dronet tulevat myöhemmin takaisin
   for(const d of G.drones)d.leaving=true;
-  G.enemyShots=[];G.lockTarget=null;G.speed=0;G.incoming=false;
+  G.lockTarget=null;G.danger=null;G.padHint='';G.need=false;G.warnText='';
+}
+function startLanding(p){
+  const S=G.shop,cam=G.cam;
+  S.prev=G.state;S.phase='landing';S.t=0;S.pad=p;S.ext=false;
+  S.from={x:cam.x,y:cam.y,z:cam.z,yaw:cam.yaw,pitch:cam.pitch};
+  G.state='shop';enterShopState();G.speed=0;
   G.toast={text:'Laskeudutaan korjaamolle',t:2.5};
   speak('Laskeudutaan korjaamolle.',true);
 }
-const FILL={
-  hp:{rate:0.33,max:1,snd:'wrench',every:0.3,done:'Helikopteri korjattu!'},
-  oil:{rate:0.4,max:1,snd:'glug',every:0.22,done:'Öljyt lisätty!'},
-  fuel:{rate:0.3,max:1,snd:'bubble',every:0.1,done:'Tankki täynnä!'},
-  ammo:{rate:AMMO_MAX*0.33,max:AMMO_MAX,snd:'crate',every:0.32,done:'Ammukset täynnä!'},
-};
-const DIGIT={Digit1:'hp',Digit2:'oil',Digit3:'fuel',Digit4:'ammo',Numpad1:'hp',Numpad2:'oil',Numpad3:'fuel',Numpad4:'ammo'};
-const sndT={};
-function pressShop(k){if(G.heli[k]>=FILL[k].max){G.toast={text:'Jo täynnä!',t:1.5};SFX.click()}}
-function serviceFill(k,dt){
-  const F=FILL[k],H=G.heli;if(H[k]>=F.max)return;
-  H[k]=Math.min(F.max,H[k]+F.rate*dt);
-  sndT[k]=(sndT[k]||0)-dt;if(sndT[k]<=0){sndT[k]=F.every;SFX[F.snd]()}
-  if(H[k]>=F.max){SFX.ding();speak(F.done,true);G.toast={text:F.done,t:2.5}}
+// helikopteri meni rikki: se hinataan lähimpään korjaamoon
+function breakDown(){
+  const S=G.shop;
+  S.prev=G.state;S.phase='tow';S.t=0;S.pad=null;S.ext=false;
+  G.state='shop';enterShopState();G.speed=SPEED*0.5;
+  G.toast={text:'HELIKOPTERI MENI RIKKI',t:3.5};
+  speak('Voi ei! Helikopteri meni rikki. Se hinataan korjaamolle.',true);
+}
+function startService(){
+  const S=G.shop;
+  S.phase='service';S.t=0;S.ext=true;G.fade=1;G.fadeText='';
+  G.drones=G.drones.filter(d=>!d.leaving);G.pointers.clear();
+  Garage.enter(S.pad);SFX.land();
+  speak('Tervetuloa korjaamolle! Ohjaa mekaanikkoa ja hae tavarat hallista.',true);
 }
 function takeoff(){
-  const S=G.shop;if(S.phase!=='service')return;
-  S.phase='takeoff';S.t=0;S.fromY=G.cam.y;S.held=new Set();
-  for(const [id,p] of G.pointers)if(p.kind==='shop')G.pointers.delete(id);
+  const S=G.shop;if(S.phase!=='service'||S.t<0.6)return;
+  S.phase='depart';S.t=0;G.pointers.clear();
   speak('Lähdetään lentoon!',true);
+}
+function garageInput(){
+  let mx=0,mz=0;
+  if(keys.ArrowLeft)mx-=1;if(keys.ArrowRight)mx+=1;if(keys.ArrowUp)mz-=1;if(keys.ArrowDown)mz+=1;
+  G.stickR=Math.max(50,Math.min(G.view.W,G.view.H)*0.11);
+  for(const p of G.pointers.values())if(p.kind==='stick'){let dx=(p.x-p.ox)/G.stickR,dy=(p.y-p.oy)/G.stickR;const l=Math.hypot(dx,dy);if(l>1){dx/=l;dy/=l}mx+=dx;mz+=dy}
+  return {mx,mz};
 }
 function updateShop(dt){
   const S=G.shop,cam=G.cam;S.t+=dt;
   G.inp={turn:0,climb:0,fire:false};G.turnVel*=0.9;G.bank=G.turnVel*0.38;G.climbVel=0;G.lockTarget=null;
   // dronet pakenevat kentältä
-  for(const d of G.drones){d.t+=dt;const ax=d.x-S.pad.x,az=d.z-S.pad.z,l=Math.hypot(ax,az)||1;d.h=Math.atan2(ax,az);d.x+=ax/l*30*dt;d.z+=az/l*30*dt;d.y+=14*dt}
+  if(S.pad)for(const d of G.drones){d.t+=dt;const ax=d.x-S.pad.x,az=d.z-S.pad.z,l=Math.hypot(ax,az)||1;d.h=Math.atan2(ax,az);d.x+=ax/l*30*dt;d.z+=az/l*30*dt;d.y+=14*dt}
   if(S.t>5&&S.phase!=='landing')G.drones=G.drones.filter(d=>!d.leaving);
   if(S.phase==='landing'){
     const f=S.from,p=S.pad,k=smooth(0,1,S.t/2.8),ky=smooth(0.15,1,S.t/2.8);
-    cam.x=f.x+(p.x-f.x)*k;cam.z=f.z+(p.z+11-f.z)*k;cam.y=f.y+(p.y+4.5-f.y)*ky;
+    cam.x=f.x+(p.x-f.x)*k;cam.z=f.z+(p.z+6-f.z)*k;cam.y=f.y+(p.y+4.5-f.y)*ky;
     cam.yaw=f.yaw+angDiff(Math.PI,f.yaw)*k;cam.pitch=f.pitch+(-0.06-f.pitch)*k;   // käännytään hallia kohti
-    if(S.t>=2.8){S.phase='service';S.t=0;SFX.land();speak('Tervetuloa korjaamolle! Pidä nappeja pohjassa.',true)}
+    G.fade=smooth(2.3,2.8,S.t);
+    if(S.t>=2.8)startService();
   }else if(S.phase==='service'){
-    cam.y=S.pad.y+4.5+Math.sin(G.time*2)*0.03;
-    const held=new Set();
-    for(const p of G.pointers.values())if(p.kind==='shop')held.add(p.key);
-    for(const code in DIGIT)if(keys[code])held.add(DIGIT[code]);
-    S.held=held;
-    for(const k of held)serviceFill(k,dt);
+    G.fade=Math.max(0,1-S.t/0.6);
+    Garage.update(dt,garageInput());
+  }else if(S.phase==='depart'){
+    Garage.spinUp(dt);Garage.update(dt,{mx:0,mz:0});G.fade=Math.min(1,S.t/0.45);
+    if(S.t>=0.5){
+      Garage.exit();S.ext=false;const p=S.pad;
+      cam.x=p.x;cam.z=p.z;cam.y=p.y+4.5;cam.yaw=Math.PI;cam.pitch=-0.04;
+      S.phase='takeoff';S.t=0;S.fromY=cam.y;
+    }
   }else if(S.phase==='takeoff'){
-    const t=S.t;cam.y=S.fromY+60*smooth(0,1,t/2.6);cam.pitch+=(0-cam.pitch)*Math.min(1,dt*3);
+    const t=S.t;G.fade=Math.max(0,1-t/0.45);
+    cam.y=S.fromY+60*smooth(0,1,t/2.6);cam.pitch+=(0-cam.pitch)*Math.min(1,dt*3);
     G.speed=SPEED*G.speedF*smooth(1.4,2.6,t);
     cam.x+=Math.sin(cam.yaw)*G.speed*dt;cam.z+=Math.cos(cam.yaw)*G.speed*dt;
-    if(t>=2.6){G.state=S.prev;S.phase='';padLock=true;spawnCd=2.5;G.drones=G.drones.filter(d=>!d.leaving)}
+    if(t>=2.6){G.state=S.prev;S.phase='';padLock=true;spawnCd=2.5;G.drones=G.drones.filter(d=>!d.leaving);G.fade=0;invulnT=1.5}
+  }else if(S.phase==='tow'){
+    if(!S.pad){
+      // helikopteri liukuu savuten ja ruutu pimenee
+      G.speed=Math.max(0,G.speed-dt*8);cam.x+=Math.sin(cam.yaw)*G.speed*dt;cam.z+=Math.cos(cam.yaw)*G.speed*dt;
+      cam.pitch+=(-0.18-cam.pitch)*Math.min(1,dt*2);cam.y=Math.max(terrainH(cam.x,cam.z)+10,cam.y-dt*6);
+      if(Math.random()<dt*25)P({type:'smoke',x:cam.x+rand(-3,3),y:cam.y-1,z:cam.z+rand(-3,3),vx:0,vy:4,vz:0,life:1.6,max:1.6,size:2,grow:3,rot:rand(0,TAU),c:[0.2,0.2,0.22]});
+      G.fade=smooth(0.6,1.8,S.t);
+      if(S.t>=1.9){
+        const p=nearestPad(cam.x,cam.z);
+        if(!p){G.heli.hp=0.35;G.state=S.prev;S.phase='';G.fade=0;G.drones=G.drones.filter(d=>!d.leaving);invulnT=2;return}
+        S.pad={x:p.x,y:p.y,z:p.z,dist:0};G.drones=[];G.parts=[];
+        cam.x=p.x;cam.z=p.z;cam.y=p.y+4.5;cam.yaw=Math.PI;cam.pitch=0;G.speed=0;S.loadT=0;G.fadeText='🚛 Hinataan korjaamolle…';
+      }
+    }else{
+      S.loadT+=dt;G.fade=1;World.loadStep(25);
+      if((World.pending()<30&&S.loadT>0.8)||S.loadT>4)startService();
+    }
   }
   G.agl=cam.y-terrainH(cam.x,cam.z);
 }
@@ -378,10 +423,7 @@ addEventListener('keydown',e=>{
   keys[e.code]=true;
   if(['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code))e.preventDefault();
   if(G.state==='menu'&&(e.code==='Enter'||e.code==='Space'))startGame();
-  if(G.state==='shop'&&G.shop.phase==='service'&&!e.repeat){
-    if(e.code==='Enter')takeoff();
-    else if(DIGIT[e.code])pressShop(DIGIT[e.code]);
-  }
+  if(G.state==='shop'&&G.shop.phase==='service'&&!e.repeat&&e.code==='Enter')takeoff();
 });
 addEventListener('keyup',e=>{keys[e.code]=false});
 addEventListener('blur',()=>{for(const k in keys)keys[k]=false;G.pointers.clear()});
@@ -389,10 +431,10 @@ hud.addEventListener('pointerdown',e=>{
   if(G.state==='menu'||G.state==='loading')return;
   initAudio();
   if(G.state==='shop'){
+    // korjaamossa sormi ohjaa mekaanikkoa missä tahansa ruudulla
     if(G.shop.phase==='service'){
-      const k=Cockpit.shopHit(e.clientX,e.clientY);
-      if(k==='go')takeoff();
-      else if(k){pressShop(k);G.pointers.set(e.pointerId,{kind:'shop',key:k,ox:e.clientX,oy:e.clientY,x:e.clientX,y:e.clientY});try{hud.setPointerCapture(e.pointerId)}catch(_){}}
+      if(Cockpit.garageHit(e.clientX,e.clientY)==='go')takeoff();
+      else{G.pointers.set(e.pointerId,{kind:'stick',ox:e.clientX,oy:e.clientY,x:e.clientX,y:e.clientY});try{hud.setPointerCapture(e.pointerId)}catch(_){}}
     }
     e.preventDefault();return;
   }
@@ -420,12 +462,12 @@ function readInput(){
 
 /* ================= PÄIVITYS ================= */
 function update(dt){
-  const cam=G.cam;
+  const cam=G.cam;invulnT-=dt;
   if(G.state==='shop')updateShop(dt);
   else{
     if(G.state==='menu'||G.state==='loading')G.inp={turn:Math.sin(G.time*0.21)*0.3,climb:Math.sin(G.time*0.37)*0.25,fire:false};
     else G.inp=readInput();
-    const inp=G.inp;
+    const inp=G.inp,active=G.state==='play'||G.state==='between';
     G.turnVel+=(inp.turn*0.9-G.turnVel)*Math.min(1,dt*3);
     cam.yaw+=G.turnVel*dt;G.bank=G.turnVel*0.38;
     cam.pitch+=(inp.climb*MAX_PITCH-cam.pitch)*Math.min(1,dt*3.5);
@@ -433,20 +475,25 @@ function update(dt){
     cam.y+=G.climbVel*dt;
     G.speed=SPEED*G.speedF;
     cam.x+=Math.sin(cam.yaw)*G.speed*dt;cam.z+=Math.cos(cam.yaw)*G.speed*dt;
-    const ground=terrainH(cam.x,cam.z),gmin=ground+10;   // helikopteri nousee mäen yli itsestään
-    if(cam.y<gmin){cam.y=gmin;G.climbVel=Math.max(0,G.climbVel)}
+    let ground=terrainH(cam.x,cam.z);
+    if(cam.y<ground+10){
+      // loiva mäki: helikopteri nousee itsestään; jyrkkä kallio: törmäys
+      if(active&&invulnT<=0){const fx=Math.sin(cam.yaw),fz=Math.cos(cam.yaw),ga=terrainH(cam.x+fx*4,cam.z+fz*4);if((ga-ground)/4>1.0)crash('kallio')}
+      ground=terrainH(cam.x,cam.z);
+      if(G.state!=='shop'&&cam.y<ground+10){cam.y=ground+10;G.climbVel=Math.max(0,G.climbVel)}
+    }
     const top=Math.max(MAX_ALT,ground+160);
     if(cam.y>top){cam.y=top;G.climbVel=Math.min(0,G.climbVel)}
     G.agl=cam.y-ground;
     updateDrones(dt);
-    const active=G.state==='play'||G.state==='between';
-    G.lockTarget=active?findLock():null;
+    G.lockTarget=active&&G.state!=='shop'?findLock():null;
     fireCd-=dt;
-    if(inp.fire&&active&&fireCd<=0){tryFire();fireCd=0.13}
-    if(active){consume(dt);checkWarnings(dt);checkPad()}
+    if(inp.fire&&active&&G.state!=='shop'&&fireCd<=0){tryFire();fireCd=0.13}
+    if(active&&G.state!=='shop'){consume(dt);checkWarnings(dt);checkPad();if(G.state!=='shop')checkCollisions(dt)}
+    if(!active)G.danger=null;
   }
   G.shake=Math.max(0,G.shake-dt*6);G.hitFlash=Math.max(0,G.hitFlash-dt*1.6);
-  updateBullets(dt);updateShots(dt);updateParts(dt);
+  updateBullets(dt);updateParts(dt);Animals.update(dt);
   G.banner.t-=dt;G.toast.t-=dt;
   if(G.state==='between'){betweenT-=dt;if(betweenT<=0)startLevel(G.level+1)}
   // sään tapahtumat
@@ -456,6 +503,7 @@ function update(dt){
     if(e.type==='rainbow'){G.toast={text:'Sateenkaari!',t:4};speak('Katso, sateenkaari!',true)}
   }
   if(rainGain)rainGain.gain.value=(G.weather.rain*0.22)*(soundOn?1:0);
+  if(rotorGain)rotorGain.gain.value=0.32*(G.shop.ext?0.08+0.92*Garage.GS.rotor:1);
 }
 
 /* ================= KÄYNNISTYS ================= */
@@ -463,7 +511,7 @@ const startEl=document.getElementById('start'),goBtn=document.getElementById('go
 function startGame(){
   if(G.state!=='menu')return;
   initAudio();startEl.style.display='none';
-  G.heli={hp:1,oil:1,fuel:1,ammo:AMMO_MAX};G.speedF=1;warned={};G.enemyShots=[];
+  G.heli={hp:1,oil:1,fuel:1,ammo:AMMO_MAX};G.speedF=1;warned={};invulnT=0;
   startLevel(1);
   speak('Tervetuloa lentäjä! Ammu '+G.levelTotal+' dronea alas.',true);
 }

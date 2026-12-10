@@ -1,7 +1,7 @@
 // Pelin yhteinen tila ja apufunktiot. Pelin koordinaatit: x oikealle, z eteenpäin, y ylös (metreinä).
 export const SPEED=22;          // lentonopeus eteenpäin, m/s
 export const TAU=Math.PI*2;
-export const AMMO_MAX=400;      // ammuksia täynnä
+export const AMMO_MAX=900;      // ammuksia täynnä
 
 export const G={
   cam:{x:0,y:90,z:0,yaw:0,pitch:0},
@@ -19,10 +19,12 @@ export const G={
   loadProgress:0,
   // huolto: kunto, öljy ja polttoaine 0..1, ammukset kappaleina
   heli:{hp:1,oil:1,fuel:1,ammo:AMMO_MAX},
-  enemyShots:[],                // droonien ammukset
-  shop:{phase:'',t:0,prev:'play',pad:null,held:new Set()},   // korjaamo: landing | service | takeoff
+  shop:{phase:'',t:0,prev:'play',pad:null,ext:false},   // korjaamo: landing | service | depart | takeoff | tow
   pad:null,                     // lähin helikopterikenttä {x,y,z,dist}
-  need:false,warnText:'',padHint:'',hitFlash:0,incoming:false,
+  need:false,warnText:'',padHint:'',hitFlash:0,
+  danger:null,                  // este edessä: 'puu' | 'kallio' | 'talo' | 'kivi' | 'halli'
+  fade:0,fadeText:'',           // ruudun pimennys siirtymissä
+  extCam:null,                  // korjaamossa kamera on ulkona: {px,py,pz,tx,ty,tz} three.js-koordinaateissa
   speed:SPEED,speedF:1,
 };
 

@@ -1,4 +1,4 @@
-// Kolmiulotteinen maailma: maasto, vesi, taivas, sää, metsät, talot, tiet ja dronet.
+// Kolmiulotteinen maailma: maasto, vesi, taivas, sää, metsät, kalliot, talot, tiet ja dronet.
 import * as THREE from 'three';
 import {G,TAU,rand,pick} from './state.js';
 import * as TR from './terrain.js';
@@ -174,7 +174,7 @@ function buildChunk(ci,cj){
   geo.setAttribute('color',new THREE.BufferAttribute(col,3));geo.setAttribute('uv',new THREE.BufferAttribute(uv,2));
   geo.setIndex(new THREE.BufferAttribute(IDX,1));geo.computeBoundingSphere();
   const mesh=new THREE.Mesh(geo,terrainMat);
-  const ch={i:ci,j:cj,mesh,road:buildRoads(x0,z0),trees:placeTrees(x0,z0),houses:placeHouses(x0,z0)};
+  const ch={i:ci,j:cj,mesh,road:buildRoads(x0,z0),trees:placeTrees(x0,z0),houses:placeHouses(x0,z0),rocks:placeRocks(x0,z0)};
   return ch;
 }
 
@@ -203,6 +203,74 @@ function placeTrees(x0,z0){
     out[t].push(-gx,h-0.3,gz,sc,sy,hash(gi,gj,9)*TAU,tint,tint*(0.96+hash(gi,gj,10)*0.08),tint*0.95);
   }
   return out;
+}
+
+/* ---------- kivet ja kalliot ---------- */
+// Pienet kivet metsissä ja rannoilla, isot kalliot (joihin voi törmätä) siellä täällä.
+function placeRocks(x0,z0){
+  const out=[],RC=26;
+  for(let gj=Math.ceil(z0/RC);gj*RC<z0+CH;gj++)for(let gi=Math.ceil(x0/RC);gi*RC<x0+CH;gi++){
+    const r=hash(gi,gj,61);if(r>0.05)continue;
+    const big=r<0.011,gx=(gi+hash(gi,gj,62))*RC,gz=(gj+hash(gi,gj,63))*RC;
+    const pp=TR.padNear(gx,gz);if(pp&&Math.hypot(gx-pp.x,gz-pp.z)<(big?95:75))continue;
+    const h=terrainH(gx,gz);if(h<WATER+(big?3:1.2))continue;
+    nearestRoad(gx,gz);if(NR.d<(big?22:10))continue;
+    const fd=forestD(gx,gz);
+    if(!big&&fd<-0.05&&h>6)continue;                         // pellot pidetään kivettöminä
+    if(big&&villageD(gx,gz)>0.45)continue;
+    const h2=terrainH(gx+5,gz),h3=terrainH(gx,gz+5);if(Math.hypot(h2-h,h3-h)/5>0.9)continue;
+    const R=big?6+hash(gi,gj,64)*7:0.7+hash(gi,gj,64)*1.8,H=R*(big?0.75+hash(gi,gj,65)*0.6:0.55+hash(gi,gj,65)*0.4);
+    const t=0.8+hash(gi,gj,66)*0.35;
+    out.push(-gx,h-0.12*H,gz,R,H,hash(gi,gj,67)*TAU,t,t*0.99,t*0.96);
+  }
+  return out;
+}
+function buildRockGeo(){
+  const g=new THREE.IcosahedronGeometry(1,1),p=g.getAttribute('position'),key=v=>Math.round(v*1000);
+  const jit=new Map();
+  for(let i=0;i<p.count;i++){
+    const x=p.getX(i),y=p.getY(i),z=p.getZ(i),k=key(x)+','+key(y)+','+key(z);
+    if(!jit.has(k))jit.set(k,0.8+hash(key(x),key(z),key(y)+7)*0.38);
+    const j=jit.get(k);p.setXYZ(i,x*j,Math.max(-0.35,y*j*0.8)+0.3,z*j);
+  }
+  const ng=g.index?g.toNonIndexed():g;ng.computeVertexNormals();
+  const n=ng.getAttribute('position').count,col=new Float32Array(n*3),q=ng.getAttribute('position');
+  for(let i=0;i<n;i++){const y=q.getY(i),m=y>0.95?0.25:0,v=0.5+hash(i,3,9)*0.08;col[i*3]=lin(v-m*0.25);col[i*3+1]=lin(v+m*0.05);col[i*3+2]=lin(v-m*0.3)}
+  ng.setAttribute('color',new THREE.BufferAttribute(col,3));
+  return ng;
+}
+
+/* ---------- törmäykset ---------- */
+// Palauttaa esteen, johon pisteen ympärillä oleva pallo (säde r) osuu: puu, talo, kallio tai korjaamon halli.
+const TREE_COL=[[2.3,15],[2.3,15],[2.1,12.5],[3.0,12.5]],HOUSE_COL=[[6,7],[8.5,10.5],[9,14.5],[3,4],[11,16]];
+export function obstacleAt(x,y,z,r){
+  const ci=Math.floor(x/CH),cj=Math.floor(z/CH);
+  for(let dj=-1;dj<=1;dj++)for(let di=-1;di<=1;di++){
+    const c=chunks.get((ci+di)+','+(cj+dj));if(!c)continue;
+    const x0=c.i*CH,z0=c.j*CH;
+    if(x<x0-r-14||x>x0+CH+r+14||z<z0-r-14||z>z0+CH+r+14)continue;
+    for(let t=0;t<4;t++){
+      const a=c.trees[t],tc=TREE_COL[t];
+      for(let i=0;i<a.length;i+=9){
+        const dx=-a[i]-x;if(dx>9||dx<-9)continue;const dz=a[i+2]-z;if(dz>9||dz<-9)continue;
+        const R=tc[0]*a[i+3]+r,top=a[i+1]+tc[1]*a[i+4];
+        if(dx*dx+dz*dz<R*R&&y<top)return {kind:'puu',top};
+      }
+    }
+    for(const h of c.houses){
+      const dx=-h.x-x,dz=h.z-z,hc=HOUSE_COL[h.type],R=hc[0]+r,top=h.y+hc[1];
+      if(dx*dx+dz*dz<R*R&&y<top)return {kind:'talo',top};
+    }
+    const a=c.rocks;
+    for(let i=0;i<a.length;i+=9){
+      if(a[i+3]<4)continue;
+      const dx=-a[i]-x,dz=a[i+2]-z,R=a[i+3]*0.85+r,top=a[i+1]+a[i+4]*1.1;
+      if(dx*dx+dz*dz<R*R&&y<top)return {kind:'kallio',top};
+    }
+  }
+  const p=TR.padNear(x,z);
+  if(p&&x>p.x-13-r&&x<p.x+13+r&&z>p.z-47-r&&z<p.z-29+r&&y<p.y+13.5)return {kind:'halli',top:p.y+13.5};
+  return null;
 }
 
 /* ---------- talot ja kylät ---------- */
@@ -293,14 +361,14 @@ function buildRoads(x0,z0){
 }
 
 /* ---------- instanssit (puut ja talot) ---------- */
-let treeHi=[],treeLo=[],houseParts=[];
-const CAP_HI=7000,CAP_LO=22000,CAP_H=900;
+let treeHi=[],treeLo=[],houseParts=[],rockMesh=null;
+const CAP_HI=7000,CAP_LO=22000,CAP_H=900,CAP_R=9000;
 function writeInst(mesh,idx,x,y,z,sc,sy,rot){
   const a=mesh.instanceMatrix.array,o=idx*16,c=Math.cos(rot)*sc,s=Math.sin(rot)*sc;
   a[o]=c;a[o+1]=0;a[o+2]=-s;a[o+3]=0;a[o+4]=0;a[o+5]=sy;a[o+6]=0;a[o+7]=0;a[o+8]=s;a[o+9]=0;a[o+10]=c;a[o+11]=0;a[o+12]=x;a[o+13]=y;a[o+14]=z;a[o+15]=1;
 }
 function rebuildInstances(){
-  const nHi=TREE_TYPES.map(()=>0),nLo=TREE_TYPES.map(()=>0),nH=HTYPES.map(()=>0);
+  const nHi=TREE_TYPES.map(()=>0),nLo=TREE_TYPES.map(()=>0),nH=HTYPES.map(()=>0);let nR=0;const rc=rockMesh.instanceColor.array;
   for(const c of chunks.values()){
     const d=Math.max(Math.abs(c.i-ci0),Math.abs(c.j-cj0));
     if(d<=TREE_LO){
@@ -324,8 +392,14 @@ function rebuildInstances(){
         }
         nH[h.type]++;
       }
+      const a=c.rocks;
+      for(let i=0;i<a.length&&nR<CAP_R;i+=9){
+        if(d>1&&a[i+3]<2)continue;          // kaukana vain isot kivet
+        writeInst(rockMesh,nR,a[i],a[i+1],a[i+2],a[i+3],a[i+4],a[i+5]);rc[nR*3]=a[i+6];rc[nR*3+1]=a[i+7];rc[nR*3+2]=a[i+8];nR++;
+      }
     }
   }
+  rockMesh.count=nR;rockMesh.instanceMatrix.needsUpdate=true;rockMesh.instanceColor.needsUpdate=true;
   for(let t=0;t<TREE_TYPES.length;t++){
     for(const [m,n] of [[treeHi[t],nHi[t]],[treeLo[t],nLo[t]]]){m.count=n;m.instanceMatrix.needsUpdate=true;m.instanceColor.needsUpdate=true}
   }
@@ -390,13 +464,15 @@ function stepFar(rows){
 }
 
 /* ---------- helikopterikentät ---------- */
-let padGeo,padMat,padSignGeo,padSignMat;const padObjs=new Map();
+let padGeo,padMat,padSignGeo,padSignMat,hangarRoofMat;const padObjs=new Map();
+// korjaamossa hallin katto muuttuu läpinäkyväksi, kun mekaanikko on sisällä
+export function setRoofOpacity(a){hangarRoofMat.opacity=a;hangarRoofMat.depthWrite=a>0.98;padSignMat.opacity=Math.max(0,a*1.3-0.3);padSignMat.visible=a>0.25}
 function syncPads(){
   const i0=Math.round(G.cam.x/TR.PADC),j0=Math.round(G.cam.z/TR.PADC),keep=new Set();
   for(let j=j0-1;j<=j0+1;j++)for(let i=i0-1;i<=i0+1;i++){
     const p=TR.padInCell(i,j);if(!p)continue;
     const k=i+','+j;keep.add(k);if(padObjs.has(k))continue;
-    const g=new THREE.Group();g.add(new THREE.Mesh(padGeo,padMat));
+    const g=new THREE.Group();g.add(new THREE.Mesh(padGeo.base,padMat));g.add(new THREE.Mesh(padGeo.roof,hangarRoofMat));
     const sign=new THREE.Mesh(padSignGeo,padSignMat);sign.position.set(0,8.3,-28.9);g.add(sign);
     g.position.set(-p.x,p.y,p.z);scene.add(g);padObjs.set(k,g);
   }
@@ -454,7 +530,9 @@ export function init(canvas){
   houseParts=HTYPES.map(T=>[{kind:'body',mesh:makeInst(T.body,bodyMat,CAP_H,true)},{kind:'roof',mesh:makeInst(T.roof,roofMat,CAP_H,true)},{kind:'fixed',mesh:makeInst(T.fixed,fixMat,CAP_H,false)}]);
   droneTpl=makeDroneTemplate();
   padGeo=buildPadGeo();padMat=new THREE.MeshLambertMaterial({vertexColors:true});
-  padSignGeo=new THREE.PlaneGeometry(11,2.4);padSignMat=new THREE.MeshBasicMaterial({map:makePadSignTex()});
+  hangarRoofMat=new THREE.MeshLambertMaterial({color:0x9da39c,transparent:true,side:THREE.DoubleSide});
+  rockMesh=makeInst(buildRockGeo(),new THREE.MeshLambertMaterial({vertexColors:true,flatShading:true}),CAP_R,true);
+  padSignGeo=new THREE.PlaneGeometry(11,2.4);padSignMat=new THREE.MeshBasicMaterial({map:makePadSignTex(),transparent:true});
   updateWeather(0);
   FX.init(scene);
   refreshChunkSet();startFar();syncPads();
@@ -464,12 +542,16 @@ export function lowerQuality(){
   const pr=renderer.getPixelRatio();if(pr<=1)return false;
   renderer.setPixelRatio(Math.max(1,pr-0.5));resize();return true;
 }
+const projCockpit=new THREE.Matrix4(),projExt=new THREE.Matrix4();
 export function resize(){
   const V=G.view;renderer.setSize(V.W,V.H,false);
   const n=1,f=16000;
-  camera.projectionMatrix.makePerspective(-V.cx/V.F*n,(V.W-V.cx)/V.F*n,V.cy/V.F*n,-(V.H-V.cy)/V.F*n,n,f);
-  camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
+  projCockpit.makePerspective(-V.cx/V.F*n,(V.W-V.cx)/V.F*n,V.cy/V.F*n,-(V.H-V.cy)/V.F*n,n,f);
+  const Fe=Math.min(V.W,V.H)*0.95;   // korjaamon ulkokamera: koko ruutu
+  projExt.makePerspective(-V.W/2/Fe*n,V.W/2/Fe*n,V.H/2/Fe*n,-V.H/2/Fe*n,n,f);
+  camera.projectionMatrix.copy(projCockpit);camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
 }
+export const pending=()=>queue.length;   // rakentamattomat palat
 // lataus: rakennetaan palat aikarajan sisällä, palauttaa edistymisen 0..1
 export function loadStep(ms){
   const t0=performance.now(),total=(2*NRAD+1)**2;
@@ -496,9 +578,13 @@ export function update(dt){
 }
 const cZ=new THREE.Color(),cH=new THREE.Color();
 export function render(){
-  const c=G.cam,w=G.weather,sh=G.shake;
-  camera.position.set(-c.x,c.y,c.z);
-  camera.rotation.set(c.pitch+(Math.random()-0.5)*sh*0.003,Math.PI-c.yaw+(Math.random()-0.5)*sh*0.003,-G.bank,'YXZ');
+  const c=G.cam,w=G.weather,sh=G.shake,e=G.extCam;
+  if(e){camera.projectionMatrix.copy(projExt);camera.position.set(e.px,e.py,e.pz);camera.lookAt(e.tx,e.ty,e.tz)}
+  else{
+    camera.projectionMatrix.copy(projCockpit);
+    camera.position.set(-c.x,c.y,c.z);
+    camera.rotation.set(c.pitch+(Math.random()-0.5)*sh*0.003,Math.PI-c.yaw+(Math.random()-0.5)*sh*0.003,-G.bank,'YXZ');
+  }
   // sää: värit, sumu ja valot
   const su=sky.material.uniforms;
   su.uZen.value.set(...w.zen);su.uHor.value.set(...w.hor);su.uSunI.value=w.sun;su.uBow.value=G.rainbow;
@@ -510,7 +596,7 @@ export function render(){
   wu.uSky.value.setRGB(...w.zen,THREE.SRGBColorSpace);wu.uHor.value.setRGB(...w.hor,THREE.SRGBColorSpace);
   wu.uDeep.value.setRGB(0.08+w.hor[0]*0.06,0.20+w.hor[1]*0.06,0.26+w.hor[2]*0.06,THREE.SRGBColorSpace);
   wu.uCam.value.copy(camera.position);
-  water.position.set(-c.x,WATER,c.z);sky.position.copy(camera.position);
+  water.position.set(camera.position.x,WATER,camera.position.z);sky.position.copy(camera.position);
   farMat.userData.u.uCam.value.copy(camera.position);
   renderer.render(scene,camera);
 }

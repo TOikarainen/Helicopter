@@ -1,6 +1,6 @@
 # Helikopteri
 
-Yhden pelaajan lentopeli. Istut taisteluhelikopterin ohjaamossa ja näet maailman tuulilasin läpi. Ammu dronet alas, mutta varo: dronet ampuvat takaisin. Jokaisella tasolla droneja on enemmän ja ne ovat nopeampia. Tasolta 3 alkaen mukana on myös isoja punaisia droneja, joihin pitää osua kolme kertaa.
+Yhden pelaajan lentopeli. Istut taisteluhelikopterin ohjaamossa ja näet maailman tuulilasin läpi. Ammu dronet alas, mutta varo puita ja kallioita: niihin törmääminen rikkoo helikopteria. Jokaisella tasolla droneja on enemmän ja ne ovat nopeampia. Tasolta 3 alkaen mukana on myös isoja punaisia droneja, joihin pitää osua kolme kertaa.
 
 Pelaa selaimessa: https://toikarainen.github.io/Helicopter/
 
@@ -11,6 +11,8 @@ Pelaa selaimessa: https://toikarainen.github.io/Helicopter/
 - Yhtenäiset metsät, joissa kasvaa kuusia, mäntyjä, koivuja, lehtipuita ja pensaita
 - Pellot ja tiet sekä sillat jokien yli
 - Kyliä, joissa on omakotitaloja, latoja, kerrostaloja, saunoja ja kirkkoja
+- Kiviä ja isoja kallioita
+- Eläimiä: pelloilla lehmiä, lampaita ja hevosia, metsän reunoilla hirviä ja karhuja ja ylhäällä tuntureilla poroja. Ne pakenevat, kun helikopteri lentää matalalla niiden yli.
 - Taivaalla pilviä, lintuparvia, kuumailmapalloja ja lentokone, jonka perässä näkyy tiivistysjuova
 - Sää vaihtuu itsestään: selkeää, puolipilvistä, pilvistä, sadetta, sumua tai lumisadetta. Sateen jälkeen voi näkyä sateenkaari. Aina on päivä.
 
@@ -24,14 +26,22 @@ Tuulilasin keskellä on HUD-lasi, jossa näkyvät tähtäin, keinohorisontti, no
 
 Lisäksi ohjaamossa on kytkimiä, varoitusvaloja, ohjaussauva ja punainen AMMU-nappi, joka näyttää jäljellä olevat ammukset.
 
+## Törmäykset
+
+- Puut, talot, isot kalliot, korjaamon halli ja jyrkät vuorenrinteet rikkovat helikopteria. Loivien mäkien yli helikopteri nousee itsestään.
+- Kun este on edessä, ruudulla vilkkuu esimerkiksi "PUU EDESSÄ – NOUSE YLÖS!", varoitusvalo palaa ja kuuluu piippaus.
+- Jokainen törmäys vie kunnosta kolmanneksen ja lasiin tulee säröjä. Jos helikopteri törmää, kun kunto on jo lopussa, se menee rikki ja hinataan lähimpään korjaamoon.
+- Dronet eivät ammu.
+
 ## Korjaamo
 
-- Polttoaine ja öljy kuluvat lentäessä, ja ammukset vähenevät ammuttaessa (täynnä 400).
-- Dronet ampuvat välillä hehkuvia oransseja palloja. Ne voi väistää kääntymällä, nousemalla tai laskemalla. Osuma heikentää helikopterin kuntoa, ja lasiin tulee säröjä.
+- Polttoaine ja öljy kuluvat lentäessä, ja ammukset vähenevät ammuttaessa (täynnä 900).
 - Kun jokin on vähissä, varoitusvalo vilkkuu, peli kertoo asiasta ääneen ja helikopteri hidastuu. Kunto, öljy ja polttoaine eivät kuitenkaan lopu kokonaan. Kun ammukset loppuvat, ase vain naksuu.
 - Sininen nuoli ja tutkan H-merkki näyttävät tien lähimmälle korjaamolle. Korjaamoita on maastossa noin 3 km:n välein, ja ensimmäinen on heti aloituspaikan edessä.
 - Lennä matalalla H-merkin päälle, niin helikopteri laskeutuu itsestään.
-- Korjaamossa on neljä nappia: 🔧 Korjaa, 🛢️ Öljyä, ⛽ Tankkaa ja 🎯 Ammukset. Kun nappia pitää pohjassa, mittari täyttyy. Tietokoneella myös näppäimet 1–4 toimivat.
+- Korjaamossa helikopteri näkyy ulkoa. Ohjaa mekaanikkoa hallin perälle ja hae sieltä 🔧 työkalupakki, 🛢️ öljykannu, ⛽ polttoainekanisteri tai 🎯 ammuslaatikko. Vie tavara helikopterin kyljessä olevaan keltaiseen renkaaseen, niin mittari täyttyy.
+- Keltainen nuoli ja puhuttu ohje kertovat, mitä seuraavaksi haetaan. Hallissa katto muuttuu läpinäkyväksi.
+- Mekaanikon mukana kulkee koira, ja kissa istuu ammuslaatikoiden päällä.
 - Lopuksi LENNÄ!-nappi (tai Enter) nostaa helikopterin ilmaan, ja taso jatkuu.
 
 ## Ohjaimet
@@ -40,6 +50,7 @@ Lisäksi ohjaamossa on kytkimiä, varoitusvaloja, ohjaussauva ja punainen AMMU-n
 |---|---|---|
 | Käänny ja nouse tai laske | Nuolinäppäimet | Vedä sormella näytön vasemmalla reunalla |
 | Ammu | Välilyönti | Paina sormella muualle näyttöä |
+| Korjaamossa: liikuta mekaanikkoa | Nuolinäppäimet | Vedä sormella missä tahansa |
 
 Jos drooni ei näy ikkunasta, oranssi nuoli näyttää, mihin suuntaan pitää kääntyä. Tähtäin muuttuu punaiseksi, kun drooni on lukittu.
 

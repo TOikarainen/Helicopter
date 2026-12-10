@@ -27,10 +27,15 @@ export function mergeGeos(list){
   return geo;
 }
 const tris=arr=>{const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(arr,3));g.computeVertexNormals();return g};
-const box=(w,h,d,x,y,z,c)=>({g:new THREE.BoxGeometry(w,h,d).translate(x,y+h/2,z),c});
+// osien apufunktiot: box lepää y:n päällä (y = pohja), muut keskitetään annettuun pisteeseen
+export const box=(w,h,d,x,y,z,c)=>({g:new THREE.BoxGeometry(w,h,d).translate(x,y+h/2,z),c});
 const cone=(r,h,y,seg,c)=>({g:new THREE.ConeGeometry(r,h,seg,1,true).translate(0,y+h/2,0),c});
 const cyl=(r0,r1,h,y,seg,c)=>({g:new THREE.CylinderGeometry(r1,r0,h,seg,1,true).translate(0,y+h/2,0),c});
-const blob=(r,x,y,z,det,c,sx=1,sy=1,sz=1)=>({g:new THREE.IcosahedronGeometry(r,det).scale(sx,sy,sz).translate(x,y,z),c});
+export const blob=(r,x,y,z,det,c,sx=1,sy=1,sz=1)=>({g:new THREE.IcosahedronGeometry(r,det).scale(sx,sy,sz).translate(x,y,z),c});
+export const ball=(r,x,y,z,c,sx=1,sy=1,sz=1,seg=12)=>({g:new THREE.SphereGeometry(r,seg,Math.max(6,seg*0.6|0)).scale(sx,sy,sz).translate(x,y,z),c});
+// sylinteri z-akselin suuntaan (r1 = etupää +z)
+export const tubeZ=(r0,r1,len,x,y,z,c,seg=12)=>({g:new THREE.CylinderGeometry(r1,r0,len,seg).rotateX(Math.PI/2).translate(x,y,z),c});
+export const tubeY=(r,h,x,y,z,c,seg=12)=>({g:new THREE.CylinderGeometry(r,r,h,seg).translate(x,y+h/2,z),c});
 
 /* ================= PUUT ================= */
 export const TREE_TYPES=['kuusi','manty','koivu','lehti','pensas'];
@@ -183,12 +188,27 @@ export function buildPadGeo(){
   L.push({g:new THREE.RingGeometry(12.2,13.3,48).rotateX(-Math.PI/2).translate(0,0.53,0),c:YEL});
   L.push(box(1.8,0.06,9,-2.7,0.5,0,WH),box(1.8,0.06,9,2.7,0.5,0,WH),box(3.6,0.06,1.7,0,0.5,0,WH));
   for(let k=0;k<16;k++){const a=k/16*Math.PI*2;L.push(box(0.55,0.35,0.55,Math.cos(a)*14.5,0.5,Math.sin(a)*14.5,k%2?WH:YEL))}
-  // halli
-  L.push(box(27,5,19,0,-5,-38,CONC2),box(26,6,18,0,0,-38,OLIVE));
-  L.push({g:new THREE.CylinderGeometry(13,13,18,20,1,false,Math.PI/2,Math.PI).rotateX(Math.PI/2).scale(1,0.55,1).translate(0,6,-38),c:ROOF});
-  L.push(box(15,5.6,0.3,0,0,-28.85,DARK));
-  for(const x of [-3.75,0,3.75])L.push(box(0.16,5.6,0.36,x,0,-28.8,[0.30,0.31,0.31]));
+  // halli: etuseinä on auki, ovet on liu'utettu sivuille
+  L.push(box(27,5.5,19,0,-5,-38,CONC2),box(25.2,0.04,17.6,0,0.5,-38,[0.60,0.60,0.58]));
+  L.push(box(26,6,0.4,0,0,-46.8,OLIVE),box(0.4,6,18,-12.8,0,-38,OLIVE),box(0.4,6,18,12.8,0,-38,OLIVE));
+  L.push(box(4,6,0.4,-11,0,-29.2,OLIVE),box(4,6,0.4,11,0,-29.2,OLIVE));
+  for(const s of [-1,1]){
+    L.push(box(4.6,5.8,0.25,s*15.4,0.5,-28.75,DARK));
+    for(const x of [-1.5,0,1.5])L.push(box(0.12,5.6,0.3,s*15.4+x,0.55,-28.68,[0.30,0.31,0.31]));
+  }
   for(const z of [-43,-38,-33])for(const s of [-1,1])L.push(box(0.14,1.2,2.4,s*13.05,3.2,z,WIN2));
+  for(const x of [-6,0,6])L.push(box(0.25,0.03,15,x,0.54,-38.5,YEL));          // lattiaviivat
+  // huoltopisteet hallin perällä: työkalut, öljy, polttoaine ja ammukset
+  L.push(box(3.2,0.95,1.4,STATIONS.hp.x,0.5,-45.6,WOOD),box(1.1,0.55,0.55,STATIONS.hp.x,1.45,-45.6,RED),box(1.14,0.12,0.59,STATIONS.hp.x,1.75,-45.6,[0.25,0.25,0.27]));
+  L.push(box(3.4,2,0.08,STATIONS.hp.x,2.1,-46.55,[0.78,0.66,0.48]));
+  for(const [dx,dy,w,h] of [[-1.1,2.5,0.2,1],[-0.5,2.4,0.14,1.2],[0.2,2.6,0.6,0.16],[0.9,2.4,0.18,1.1],[1.3,2.9,0.5,0.5]])L.push(box(w,h,0.06,STATIONS.hp.x+dx,dy,-46.48,[0.25,0.27,0.30]));
+  L.push(box(3,2.6,0.9,STATIONS.oil.x,0.5,-46,[0.35,0.36,0.38]));
+  for(const y of [0.55,1.35,2.15])for(const dx of [-1,-0.35,0.3,0.95])L.push(tubeY(0.24,0.62,STATIONS.oil.x+dx,y,-45.9,y>2?YEL:BLUE,10));
+  L.push(tubeY(0.6,1.5,STATIONS.oil.x+2,0.5,-45.3,BLUE,14));
+  L.push(box(3,0.18,1.6,STATIONS.fuel.x,0.5,-45.6,WOOD));
+  for(const [dx,dz] of [[-1,-0.35],[-0.35,-0.35],[0.3,-0.35],[0.95,-0.35],[-0.7,0.35],[0,0.35],[0.65,0.35]])L.push(box(0.5,0.8,0.36,STATIONS.fuel.x+dx,0.68,-45.6+dz,RED),box(0.2,0.14,0.08,STATIONS.fuel.x+dx,1.48,-45.6+dz,DARK));
+  L.push(tubeY(0.75,2.4,STATIONS.fuel.x+2.1,0.5,-45.6,[0.85,0.85,0.82],14),box(0.5,0.25,0.5,STATIONS.fuel.x+2.1,2.9,-45.6,RED));
+  for(const [dx,y,dz] of [[-0.9,0.5,0],[0.9,0.5,0],[0,0.5,-0.2],[-0.9,1.4,0],[0.9,1.4,0],[0,1.4,-0.2],[0,2.3,-0.1]])L.push(box(1.7,0.9,1.15,STATIONS.ammo.x+dx,y,-45.4+dz,CRATE),box(1.74,0.14,1.19,STATIONS.ammo.x+dx,y+0.38,-45.4+dz,YEL));
   // tankkiauto
   L.push(box(2.4,0.6,8,19,0.7,-6,DARK),box(2.4,2.2,2.2,19,1.3,-3.1,RED),box(2.0,0.8,0.1,19,2.4,-1.96,WIN2));
   L.push({g:new THREE.CylinderGeometry(1.15,1.15,5.4,14).rotateX(Math.PI/2).translate(19,2.5,-7.6),c:WH});
@@ -203,12 +223,42 @@ export function buildPadGeo(){
   L.push({g:new THREE.CylinderGeometry(0.5,0.5,1.35,12).rotateX(Math.PI/2).translate(-14.6,0.5,-5),c:BLUE});
   // ammuslaatikot
   for(const [x,y,z] of [[-19,0,5],[-17,0,5],[-19,0,6.4],[-17,0,6.4],[-18,0.9,5.7]])L.push(box(1.8,0.9,1.2,x,y,z,CRATE),box(1.84,0.14,1.24,x,y+0.38,z,YEL));
-  // työkalut hallin edessä
-  L.push(box(1.3,1.0,0.6,-6,0,-26.2,RED),box(3,0.9,1.0,6,0,-26.4,WOOD));
   // tuulipussi
   L.push({g:new THREE.CylinderGeometry(0.12,0.16,7,6).translate(23,3.5,13),c:[0.75,0.75,0.75]});
   L.push({g:new THREE.ConeGeometry(0.75,3.6,10,1,true).rotateZ(Math.PI/2).translate(21.2,6.6,13),c:[1,0.45,0.1]});
-  return mergeGeos(L);
+  const roof=new THREE.CylinderGeometry(13,13,18,20,1,false,Math.PI/2,Math.PI).rotateX(Math.PI/2).scale(1,0.55,1).translate(0,6,-38);
+  return {base:mergeGeos(L),roof};
+}
+// huoltopisteiden paikat hallissa (kentän omat koordinaatit, three.js-akselit)
+export const STATIONS={hp:{x:-8.5,z:-45.6},oil:{x:-3,z:-45.6},fuel:{x:3,z:-45.6},ammo:{x:8.5,z:-45.4}};
+
+/* ================= HELIKOPTERI ULKOA ================= */
+// Taisteluhelikopteri korjaamoa varten. Nokka osoittaa +z-suuntaan.
+export function makeHeliModel(){
+  const OL=[0.33,0.38,0.24],OL2=[0.26,0.30,0.19],DK=[0.12,0.13,0.14],GR=[0.45,0.47,0.48],YEL=[0.98,0.80,0.16],WH=[0.92,0.92,0.9];
+  const g=new THREE.Group(),L=[];
+  L.push(ball(1,0,2.2,0.3,OL,0.95,1.0,3.3,20),ball(1,0,1.95,3.3,OL,0.62,0.62,1.05,14));
+  L.push(ball(0.42,0,1.5,4.05,DK),box(0.5,0.32,0.5,0,0.95,3.0,DK),tubeZ(0.07,0.07,1.6,0,1.05,3.9,DK,6));
+  L.push(tubeZ(0.28,0.5,7.2,0,2.55,-5.4,OL,12),tubeZ(0.42,0.44,0.4,0,2.55,-6.2,YEL,12));
+  L.push(box(0.16,2.5,1.3,0,2.5,-9.25,OL),box(3.0,0.1,0.8,0,2.45,-8.4,OL2));
+  for(const s of [-1,1]){
+    L.push(tubeZ(0.42,0.42,2.4,s*1.0,3.15,-0.7,OL2,12),tubeZ(0.3,0.3,0.3,s*1.0,3.15,-2.05,DK,10));
+    L.push(tubeZ(0.28,0.28,1.7,s*1.8,1.6,-0.2,DK,10),tubeZ(0.29,0.29,0.08,s*1.8,1.6,0.66,GR,10));
+    L.push(tubeZ(0.1,0.1,1.6,s*1.15,1.6,-0.1,WH,6),ball(0.1,s*1.15,1.6,0.72,[1,0.4,0.1],1,1,1.6,6));
+    L.push({g:new THREE.CylinderGeometry(0.42,0.42,0.28,14).rotateZ(Math.PI/2).translate(s*1.2,0.42,1.6),c:DK},box(0.12,1.3,0.12,s*1.05,0.42,1.6,GR));
+  }
+  L.push(box(4.2,0.16,1.1,0,1.98,-0.3,OL2));
+  L.push({g:new THREE.CylinderGeometry(0.25,0.25,0.18,10).rotateZ(Math.PI/2).translate(0,0.25,-8.3),c:DK},box(0.1,1.6,0.1,0,0.25,-8.3,GR));
+  L.push(tubeY(0.17,1.0,0,3.1,-0.2,GR,8));
+  const hull=new THREE.Mesh(mergeGeos(L),new THREE.MeshLambertMaterial({vertexColors:true}));g.add(hull);
+  const glass=new THREE.Mesh(mergeGeos([ball(1,0,2.95,2.15,null,0.62,0.55,0.95,16),ball(1,0,3.12,0.7,null,0.66,0.62,1.0,16)]),
+    new THREE.MeshPhongMaterial({color:0x1d3550,shininess:90,specular:0x99bbdd}));g.add(glass);
+  const bl=[tubeY(0.36,0.32,0,-0.16,0,DK,12)];
+  for(let i=0;i<4;i++)bl.push({g:new THREE.BoxGeometry(6.8,0.07,0.42).translate(3.7,0,0).rotateY(i*Math.PI/2),c:DK});
+  const rotor=new THREE.Mesh(mergeGeos(bl),new THREE.MeshLambertMaterial({vertexColors:true}));rotor.position.set(0,4.2,-0.2);rotor.name='rotor';g.add(rotor);
+  const tail=new THREE.Mesh(mergeGeos([box(0.06,2.3,0.22,0,-1.15,0,DK),box(0.06,0.22,2.3,0,-0.11,0,DK)]),new THREE.MeshLambertMaterial({vertexColors:true}));
+  tail.position.set(0.2,3.05,-9.5);tail.name='tail';g.add(tail);
+  return g;
 }
 export function makePadSignTex(){
   const c=document.createElement('canvas');c.width=512;c.height=112;const x=c.getContext('2d');
